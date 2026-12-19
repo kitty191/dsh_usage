@@ -96,7 +96,7 @@ export function heatLevel(value, { view = 'daily', total = 0 } = {}) {
 - 实现方式：`HEAT_CSS` 由色阶数组生成 `[data-level]` 规则，深色覆盖走 `body[data-ds-dark-theme]`。图例与格子共用色阶，主题切换不需要重新请求统计。
 - 空白格：`--dsw-alias-bg-layer-2` 打底 + 1px `--dsw-alias-border-l3` 内描边。
 - 悬停格：1px `--dsw-alias-border-l3` 外描边，不改变底色。
-- 提示框背景在明暗主题下都是深色，文字固定白色（`#ffffff`）。
+- 提示框背景与文字使用宿主成对的 tooltip 主题变量（`--dsw-alias-tooltip-bg` 与 `--dsw-alias-tooltip-label`，缺失时分别回退到 `--dsw-alias-bg-layer-1` 与 `--dsw-alias-label-primary`），适配 DSH Desktop 浅色白底与深色/Web 深底两种样式。
 
 ---
 
@@ -117,7 +117,7 @@ export function heatLevel(value, { view = 'daily', total = 0 } = {}) {
 ```
 
 - 每格是 `<div>`，带 `aria-label`；**不设置 Tab 焦点**——371 个格子会成为键盘陷阱。
-- 悬停用自定义 tooltip，背景取自主题变量、文字固定白色，不引入第三方库。
+- 悬停用自定义 tooltip，背景与文字均取自宿主成对 tooltip 主题变量（`--dsw-alias-tooltip-bg` / `--dsw-alias-tooltip-label`），不引入第三方库。
 - 颜色不是唯一信息渠道：悬停即可读到完整数字。
 
 **网格**

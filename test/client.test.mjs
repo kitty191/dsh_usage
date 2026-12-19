@@ -298,6 +298,10 @@ test('hovering a cell shows the exact token count', async () => {
   cells[0].props.onMouseEnter({ clientX: 40, clientY: 60 })
   const withTooltip = harness.render(exportsObj.UsageSection)
   assert.match(textOf(withTooltip), /2026-10-18 · 48,073,103 tokens/)
+  const tooltips = collect(withTooltip, (node) => node.props && node.props.role === 'tooltip')
+  assert.equal(tooltips.length, 1)
+  assert.equal(tooltips[0].props.style.background, 'var(--dsw-alias-tooltip-bg, var(--dsw-alias-bg-layer-1))')
+  assert.equal(tooltips[0].props.style.color, 'var(--dsw-alias-tooltip-label, var(--dsw-alias-label-primary))')
 
   cells[0].props.onMouseLeave()
   const withoutTooltip = harness.render(exportsObj.UsageSection)
