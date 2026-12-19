@@ -1,6 +1,6 @@
 {
   "name": "dsh-usage",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "DSH Usage: token activity heatmap and usage insights, installed as a Settings section.",
   "type": "module",

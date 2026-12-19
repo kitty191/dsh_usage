@@ -13,7 +13,7 @@
 ```js
 createStatsService({
   roots,      // 扫哪些目录，默认 defaultSessionRoots()
-  scan,       // 默认 scanSessions，测试时可替换
+  scan,       // 默认 createIncrementalScanner({ summarize: summarizeSession })，测试时可替换
   aggregate,  // 默认 aggregateSessions
   ttlMs,      // 缓存有效期，默认 60_000
   now,        // 时钟，测试时注入
@@ -119,7 +119,7 @@ createStatsHandler()
 
 ## 测试覆盖
 
-`test/service.test.mjs`（7 个）：缓存命中、强制刷新、TTL 过期、并发共享、错误透传、失败后恢复、手动失效。
+`test/service.test.mjs`（8 个）：缓存命中、强制刷新、TTL 过期、并发共享、错误透传、失败后恢复、手动失效、默认增量文件缓存在强制刷新下的命中与清空。
 
 `test/ping.test.mjs` 里另有 2 个针对 HTTP 适配层的测试：refresh 参数透传、失败转 500。
 

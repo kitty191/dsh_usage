@@ -10,19 +10,19 @@
 $DSH_HOME/sessions/**/session.v*.jsonl.zstd
         │
         ▼
-lib/scan.mjs        多帧 zstd → JSONL → 事件数组
+lib/scan.mjs        多帧 zstd → JSONL + 按 (path, size, mtimeMs) 增量缓存
         │
         ▼
-lib/stats.mjs       纯函数聚合：天 / 模型 / 洞察
+lib/stats.mjs       单会话紧凑摘要 + 多窗口（今日/7天/30天/全部）与缓存命中率纯函数聚合
         │
         ▼
-lib/service.mjs     60 秒缓存 + 并发去重 + 错误契约
+lib/service.mjs     60 秒快照缓存 + 增量扫描器 + 并发去重 + 错误契约
         │
         ▼
 lib/index.js        GET /dsh-usage/stats.json
         │
         ▼
-lib/client.js       fetch → 设置页「Usage」分区
+lib/client.js       fetch → 设置页「用量 / Usage」分区（双语、构成条、热力图、洞察）
 ```
 
 另有 `GET /dsh-usage/ping`：只回答插件是否加载，用于区分"插件没起来"和"统计链路坏了"。
@@ -51,9 +51,9 @@ v1 选择扫描 `$DSH_HOME/sessions` 下的日志：实现简单、现场可验�
 
 缓解：读取逻辑集中在 `lib/scan.mjs`，将来换成 `ctx.sessionQuery` 只需替换这一层。
 
-### 3. 服务端缓存 60 秒 + 手动强制刷新
+### 3. 服务端 60 秒快照 + 按文件增量缓存 + 手动强制刷新
 
-全量扫描约 200ms，页面每次进入都扫既慢又浪费。缓存命中约 1ms；`?refresh=1` 供用户主动更新。
+首次冷启动全量扫描约 200ms；通过 `createIncrementalScanner` 按 `(path, size, mtimeMs)` 缓存单会话摘要后，后续刷新只解压发生变动的活跃会话文件（通常 1~2 个），耗时降至几毫秒且不在内存中保留原始大体积事件文本。60 秒窗口内重复请求命中快照约 1ms；`?refresh=1` 供用户主动增量刷新。
 
 失败时**不覆盖旧缓存**：上一个成功快照仍然有效。
 

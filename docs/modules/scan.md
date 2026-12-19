@@ -29,7 +29,8 @@
 | `decodeFrames(buffer)` | 压缩数据 | `Buffer` | 多帧解压 |
 | `parseJsonl(text)` | 文本 | `{ events, badLines }` | 一行一个 JSON |
 | `readSessionLog(path)` | 单个文件路径 | `{ path, sessionId, version, events, badLines }` | 读一个会话 |
-| `scanSessions({ roots })` | 目录列表 | `{ sessions, errors }` | 读全部，单文件失败不影响整体 |
+| `scanSessions({ roots })` | 目录列表 | `{ sessions, errors }` | 无状态全量读取，单文件失败不影响整体 |
+| `createIncrementalScanner(opts)` | `{ read, summarize, stat, yieldEvery }` | `async ({ roots }) => { sessions, errors, cache }` | 按 `(path, size, mtimeMs)` 缓存摘要并自动淘汰已删文件 |
 
 `sessions` 的元素就是 `readSessionLog` 的返回值；`errors` 元素为 `{ path, message }`。
 
@@ -94,7 +95,7 @@ magic(4) | frame_header(1) | [window] [dict] [content_size]
 
 ## 测试覆盖
 
-`test/scan.test.mjs`（8 个）：多帧解压、空 buffer、坏行计数、版本去重、端到端读取、坏文件隔离、目录解析规则、真实日志冒烟（没有数据时自动跳过）。
+`test/scan.test.mjs`（9 个）：多帧解压、空 buffer、坏行计数、版本去重、端到端读取、坏文件隔离、目录解析规则、增量扫描命中与淘汰、真实日志冒烟（没有数据时自动跳过）。
 
 ---
 

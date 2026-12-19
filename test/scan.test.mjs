@@ -3,12 +3,13 @@
 // exercised exactly the way DSH writes it.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 
 import {
+  createIncrementalScanner,
   decodeFrames,
   defaultSessionRoots,
   listSessionLogs,
@@ -101,6 +102,58 @@ test('defaultSessionRoots prefers DSH_HOME and falls back to ~/.dsh', () => {
 
   const withoutHome = defaultSessionRoots({}, '/Users/example')
   assert.equal(withoutHome.length, 1)
+})
+
+test('createIncrementalScanner re-reads only changed files and evicts deleted ones', async (t) => {
+  const dir = makeTempDir(t)
+  const fileA = writeSession(dir, '--project--', 'session-a', 'session.v1.jsonl.zstd', [
+    compress('{"type":"session","id":"session-a"}\n'),
+  ])
+  const fileB = writeSession(dir, '--project--', 'session-b', 'session.v1.jsonl.zstd', [
+    compress('{"type":"session","id":"session-b"}\n'),
+  ])
+
+  const reads = []
+  const scan = createIncrementalScanner({
+    read(filePath) {
+      reads.push(path.basename(path.dirname(filePath)))
+      return readSessionLog(filePath)
+    },
+    summarize(session) {
+      return { sessionId: session.sessionId, count: session.events.length }
+    },
+  })
+
+  const first = await scan({ roots: [dir] })
+  assert.equal(first.sessions.length, 2)
+  assert.deepEqual(first.cache, { hits: 0, misses: 2, entries: 2 })
+  assert.deepEqual(reads, ['session-a', 'session-b'])
+
+  // Second scan with no disk changes: 100% cache hit, zero reads.
+  reads.length = 0
+  const second = await scan({ roots: [dir] })
+  assert.deepEqual(second.cache, { hits: 2, misses: 0, entries: 2 })
+  assert.deepEqual(reads, [])
+
+  // Append a frame to session-a: only session-a is re-read.
+  writeFileSync(
+    fileA,
+    Buffer.concat([
+      compress('{"type":"session","id":"session-a"}\n'),
+      compress('{"type":"turn/start","turn":1}\n'),
+    ]),
+  )
+  utimesSync(fileA, new Date(Date.now() + 2_000), new Date(Date.now() + 2_000))
+  reads.length = 0
+  const third = await scan({ roots: [dir] })
+  assert.deepEqual(third.cache, { hits: 1, misses: 1, entries: 2 })
+  assert.deepEqual(reads, ['session-a'])
+  assert.equal(third.sessions.find((s) => s.sessionId === 'session-a').count, 2)
+
+  // Delete session-b: its stale entry is evicted from the cache.
+  rmSync(path.dirname(fileB), { recursive: true, force: true })
+  const fourth = await scan({ roots: [dir] })
+  assert.deepEqual(fourth.cache, { hits: 1, misses: 0, entries: 1 })
 })
 
 // Optional integration check: runs only where real session logs exist.

@@ -14,6 +14,7 @@ function createElement(type, props, ...children) {
 function createHookHarness() {
   const states = []
   const refs = []
+  const memos = []
   let effects = []
   let index = 0
   return {
@@ -21,7 +22,9 @@ function createHookHarness() {
       createElement,
       useState(initial) {
         const slot = index++
-        if (states[slot] === undefined) states[slot] = initial
+        if (states[slot] === undefined) {
+          states[slot] = typeof initial === 'function' ? initial() : initial
+        }
         return [
           states[slot],
           (next) => {
@@ -33,6 +36,20 @@ function createHookHarness() {
         const slot = index++
         if (!(slot in refs)) refs[slot] = { current: initial }
         return refs[slot]
+      },
+      useMemo(compute, deps) {
+        const slot = index++
+        const prev = memos[slot]
+        const same =
+          prev &&
+          Array.isArray(deps) &&
+          Array.isArray(prev.deps) &&
+          deps.length === prev.deps.length &&
+          deps.every((item, idx) => Object.is(item, prev.deps[idx]))
+        if (same) return prev.value
+        const value = compute()
+        memos[slot] = { value, deps }
+        return value
       },
       useEffect(fn) {
         effects[index++] = fn
@@ -51,11 +68,21 @@ function createHookHarness() {
   }
 }
 
-function loadBundle(fetchImpl = async () => ({ ok: true, status: 200, text: async () => '{"ok":true}' })) {
+function loadBundle(
+  fetchImpl = async () => ({ ok: true, status: 200, text: async () => '{"ok":true}' }),
+  env = {},
+) {
   const code = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
   let definition = null
-  const window = { __ModuleLoader__: { load(value) { definition = value } } }
-  vm.runInNewContext(code, { window, fetch: fetchImpl })
+  const window = {
+    innerWidth: env.innerWidth || 1280,
+    __ModuleLoader__: { load(value) { definition = value } },
+  }
+  const sandbox = { window, fetch: fetchImpl }
+  if (env.lang) {
+    sandbox.document = { documentElement: { lang: env.lang } }
+  }
+  vm.runInNewContext(code, sandbox)
   return definition
 }
 
@@ -160,9 +187,28 @@ test('apply registers a usage section and returns a cleanup', () => {
   assert.equal(definition.name, 'settings.section')
   assert.equal(definition.id, 'usage')
   assert.equal(definition.order, 50)
-  assert.equal(definition.label(), 'Usage')
+  assert.equal(definition.label(), '用量')
   assert.equal(component, exportsObj.UsageSection)
   assert.equal(typeof cleanup, 'function')
+
+  // English host locale switches sidebar label to 'Usage'.
+  const enExports = evaluateFactory(loadBundle(undefined, { lang: 'en-US' }))
+  const enRegistered = []
+  enExports.apply({
+    effect(fn) {
+      fn()
+    },
+    slots: {
+      inject(_name, register) {
+        return register()
+      },
+      register(def) {
+        enRegistered.push(def)
+        return () => {}
+      },
+    },
+  })
+  assert.equal(enRegistered[0].label(), 'Usage')
 })
 
 test('the section renders a loading status first', () => {
@@ -438,4 +484,135 @@ test('manifest declares the web client and its entry point', () => {
   assert.equal(pkg.dsh.client.immediately, true)
   assert.deepEqual(pkg.dsh.client.inject, ['@deepseek-ai/dsh-client-ui-settings'])
   assert.equal(pkg.exports['./client'], './lib/client.js')
+})
+
+test('renders token breakdown, cache hit rate, range switcher and multi-item insights', async () => {
+  const richBody = {
+    ...baseBody,
+    totals: {
+      tokens: 1000,
+      input: 100,
+      cacheRead: 700,
+      cacheWrite: 100,
+      output: 100,
+      reasoning: 60,
+      cacheHitRate: 700 / 900,
+      sessions: 5,
+      turns: 20,
+      steps: 50,
+    },
+    models: [
+      { model: 'deepseek-flash', tokens: 750, calls: 15 },
+      { model: 'deepseek-reasoner', tokens: 250, calls: 5 },
+    ],
+    insights: {
+      ...baseBody.insights,
+      longestTurn: { ms: 1384000, sessionId: 'session-a', turn: 2, startedAt: 1792720000000, endedAt: 1792721384000, day: '2026-10-23' },
+      reasoning: [
+        { effort: 'max', requests: 8, share: 0.8 },
+        { effort: 'medium', requests: 2, share: 0.2 },
+      ],
+      tools: [
+        { name: 'run_code', calls: 42, share: 0.7 },
+        { name: 'read_file', calls: 18, share: 0.3 },
+      ],
+    },
+    windows: {
+      today: {
+        totals: { tokens: 200, input: 20, cacheRead: 160, cacheWrite: 0, output: 20, reasoning: 10, sessions: 1, turns: 4, steps: 9 },
+        models: [{ model: 'deepseek-reasoner', tokens: 200, calls: 4 }],
+        insights: {
+          peakDay: { day: '2026-10-23', tokens: 200 },
+          longestTurn: { ms: 45000, day: '2026-10-23' },
+          reasoning: [{ effort: 'medium', requests: 2, share: 1 }],
+          tools: [{ name: 'read_file', calls: 5, share: 1 }],
+        },
+      },
+    },
+  }
+
+  const { harness, exportsObj, ready } = await renderReady(richBody)
+  const text = textOf(ready)
+
+  assert.match(text, /Token 构成/)
+  assert.match(text, /缓存命中率 77\.8%/)
+  assert.match(text, /缓存读取/)
+  assert.match(text, /推理思考/)
+  assert.match(text, /常规输出/)
+  assert.match(text, /2026-10-23/)
+  assert.match(text, /deepseek-reasoner/)
+  assert.match(text, /read_file · 18/)
+
+  // Active tabs use interactive-bg-active so light theme has visible pill contrast.
+  const activeTabs = collect(ready, (node) => node.type === 'button' && node.props && node.props['data-active'] === 'true')
+  assert.ok(activeTabs.length >= 2)
+  assert.match(activeTabs[0].props.style.background, /--dsw-alias-interactive-bg-active/)
+
+  // Switch time range to '今日' and verify cards & insights update immediately.
+  const todayTab = collect(ready, (node) => node.type === 'button' && textOf(node) === '今日')[0]
+  assert.ok(todayTab)
+  todayTab.props.onClick()
+  const filtered = harness.render(exportsObj.UsageSection)
+  const filteredText = textOf(filtered)
+  assert.match(filteredText, /今日 Token/)
+  assert.match(filteredText, /1 个活跃会话/)
+  assert.match(filteredText, /45秒/)
+  assert.match(filteredText, /缓存命中率 88\.9%/)
+})
+
+test('heatmap shows weekday gutter, weekly date ranges, rich tooltip details, edge clamping and memoized hover', async () => {
+  const body = {
+    ...baseBody,
+    days: {
+      '2026-10-18': { tokens: 48073103, input: 100, cacheRead: 900, turns: 12, activeSessions: 2 },
+    },
+  }
+  const { harness, exportsObj, ready } = await renderReady(body)
+
+  // Weekday gutter renders Mon/Wed/Fri in daily view.
+  assert.match(textOf(ready), /一/)
+  assert.match(textOf(ready), /三/)
+  assert.match(textOf(ready), /五/)
+
+  // Capture memoized heatmap subtree before hover, then move mouse twice:
+  // the heatmap subtree reference must stay identical across hover updates.
+  const heatOuterBefore = collect(ready, (node) => node.props && node.props.style && node.props.style.gap === '6px')[0]
+  const targetCell = collect(ready, (node) => node.props && String(node.props['aria-label']).startsWith('2026-10-18'))[0]
+  targetCell.props.onMouseEnter({ clientX: 1220, clientY: 30 })
+  const hovered1 = harness.render(exportsObj.UsageSection)
+  const heatOuterAfter = collect(hovered1, (node) => node.props && node.props.style && node.props.style.gap === '6px')[0]
+  assert.equal(heatOuterAfter, heatOuterBefore, 'hover state changes must not rebuild the memoized heatmap VDOM')
+
+  // Rich tooltip includes secondary details and flips/anchors away from viewport edges.
+  const tooltipNode = collect(hovered1, (node) => node.props && node.props.role === 'tooltip')[0]
+  assert.match(textOf(tooltipNode), /缓存命中 90% · 2 会话 · 12 轮/)
+  assert.equal(tooltipNode.props.style.transform, 'translate(-92%, 0%)')
+
+  // Switch to weekly view: tooltip shows a week range (start → end) and weekday gutter hides.
+  const weeklyTab = collect(hovered1, (node) => node.type === 'button' && textOf(node) === '每周')[0]
+  weeklyTab.props.onClick()
+  const weeklyRendered = harness.render(exportsObj.UsageSection)
+  const weekCells = collect(weeklyRendered, (node) => node.props && node.props.className === 'dshUsageHeat-cell')
+  assert.ok(weekCells.some((cell) => /→/.test(String(cell.props['aria-label']))))
+})
+
+test('renders English copy when host document lang is en', async () => {
+  const harness = createHookHarness()
+  const definition = loadBundle(
+    async () => ({ ok: true, status: 200, text: async () => JSON.stringify(baseBody) }),
+    { lang: 'en' },
+  )
+  const exportsObj = evaluateFactory(definition, harness.React)
+  harness.render(exportsObj.UsageSection)
+  harness.runEffects()
+  await settle()
+  const ready = harness.render(exportsObj.UsageSection)
+  const text = textOf(ready)
+
+  assert.match(text, /Token Overview/)
+  assert.match(text, /Total Tokens/)
+  assert.match(text, /Token Activity/)
+  assert.match(text, /Insights/)
+  assert.match(text, /Mon/)
+  assert.match(text, /Refresh/)
 })

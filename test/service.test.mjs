@@ -1,6 +1,10 @@
 // M3 tests: cache behaviour without any real file or HTTP.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import zlib from 'node:zlib'
 
 import { createStatsService } from '../lib/service.mjs'
 
@@ -140,4 +144,31 @@ test('invalidate forces the next call to rescan', async () => {
 
   assert.equal(calls, 2)
   assert.equal(payload.cached, false)
+})
+
+test('default scanner caches unchanged session summaries across forced refreshes', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dsh-usage-svc-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+  const sessionDir = path.join(dir, '--proj--', 'session-1')
+  mkdirSync(sessionDir, { recursive: true })
+  const line = JSON.stringify({
+    type: 'assistant/message',
+    time: Date.parse('2026-10-20T04:00:00Z'),
+    data: { usage: { inputTokens: 10, cacheReadTokens: 90, outputTokens: 20, totalTokens: 120 } },
+  })
+  writeFileSync(path.join(sessionDir, 'session.v1.jsonl.zstd'), zlib.zstdCompressSync(Buffer.from(line + '\n')))
+
+  const service = createStatsService({ roots: [dir], now: () => Date.parse('2026-10-20T08:00:00Z') })
+  const first = await service.getStats()
+  assert.equal(first.totals.tokens, 120)
+  assert.deepEqual(first.meta.fileCache, { hits: 0, misses: 1, entries: 1 })
+
+  const refreshed = await service.getStats({ force: true })
+  assert.equal(refreshed.totals.tokens, 120)
+  assert.deepEqual(refreshed.meta.fileCache, { hits: 1, misses: 0, entries: 1 })
+
+  service.invalidate({ clearFiles: true })
+  const coldAgain = await service.getStats()
+  assert.deepEqual(coldAgain.meta.fileCache, { hits: 0, misses: 1, entries: 1 })
 })

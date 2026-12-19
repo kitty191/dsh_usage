@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { aggregateSessions, dayKey, readUsage } from '../lib/stats.mjs'
+import { aggregateSessions, computeCacheHitRate, dayKey, readUsage, summarizeSession } from '../lib/stats.mjs'
 
 const at = (iso) => Date.parse(iso)
 const NOW = at('2026-01-03T04:00:00Z') // 2026-01-03 12:00 Beijing
@@ -147,4 +147,58 @@ test('an empty history produces a zeroed report, not NaN', () => {
   assert.deepEqual(report.insights.reasoning, [])
   assert.deepEqual(report.models, [])
   assert.equal(report.range.firstDay, null)
+})
+
+test('computes disjoint cache hit rate and time-window reports', () => {
+  const sOld = {
+    sessionId: 'session-old',
+    events: [
+      { type: 'session', id: 'session-old', createdAt: at('2025-11-10T02:00:00Z') },
+      { type: 'request/header', time: at('2025-11-10T02:01:00Z'), data: { header: { config: { reasoningEffort: 'low' } } } },
+      { type: 'tool/call', time: at('2025-11-10T02:02:00Z'), data: { name: 'legacy_tool' } },
+      usageEvent(
+        '2025-11-10T02:03:00Z',
+        { inputTokens: 100, cacheReadTokens: 900, cacheWriteTokens: 0, outputTokens: 50, totalTokens: 1050 },
+        'deepseek-v3',
+      ),
+    ],
+    badLines: 0,
+  }
+  const sRecent = {
+    sessionId: 'session-recent',
+    events: [
+      { type: 'session', id: 'session-recent', createdAt: at('2026-01-01T02:00:00Z') },
+      { type: 'request/header', time: at('2026-01-03T02:00:00Z'), data: { header: { config: { reasoningEffort: 'max' } } } },
+      { type: 'turn/start', time: at('2026-01-03T02:00:00Z'), data: { turn: 1 } },
+      { type: 'tool/call', time: at('2026-01-03T02:00:10Z'), data: { name: 'run_code' } },
+      usageEvent(
+        '2026-01-03T02:00:30Z',
+        { inputTokens: 50, cacheReadTokens: 400, cacheWriteTokens: 50, outputTokens: 100, reasoningTokens: 60, totalTokens: 600 },
+        'deepseek-flash',
+      ),
+      { type: 'turn/end', time: at('2026-01-03T02:02:00Z'), data: { turn: 1 } },
+    ],
+    badLines: 0,
+  }
+
+  assert.equal(computeCacheHitRate({ input: 50, cacheRead: 400, cacheWrite: 50 }), 0.8)
+  assert.equal(computeCacheHitRate({ input: 0, cacheRead: 0, cacheWrite: 0 }), 0)
+
+  const fromRaw = aggregateSessions([sOld, sRecent], { now: NOW })
+  const fromSummaries = aggregateSessions([summarizeSession(sOld), summarizeSession(sRecent)], { now: NOW })
+  assert.deepEqual(fromSummaries, fromRaw)
+
+  assert.equal(fromRaw.totals.tokens, 1650)
+  assert.equal(fromRaw.totals.cacheHitRate, 1300 / 1500)
+  assert.equal(fromRaw.insights.longestTurn.day, '2026-01-03')
+  assert.equal(fromRaw.days['2026-01-03'].activeSessions, 1)
+  assert.equal(fromRaw.days['2026-01-03'].cacheHitRate, 0.8)
+
+  assert.equal(fromRaw.windows.today.totals.tokens, 600)
+  assert.equal(fromRaw.windows.today.totals.sessions, 1)
+  assert.equal(fromRaw.windows.today.models[0].model, 'deepseek-flash')
+  assert.equal(fromRaw.windows.today.insights.tools[0].name, 'run_code')
+
+  assert.equal(fromRaw.windows.d7.totals.tokens, 600)
+  assert.equal(fromRaw.windows.d30.totals.tokens, 600)
 })

@@ -13,8 +13,11 @@
 | 导出 | 输入 | 输出 |
 |---|---|---|
 | `dayKey(ms)` | 时间戳 | `'YYYY-MM-DD'`（北京时间） |
+| `shiftDayKey(key, offsetDays)` | 日期键、偏移天数 | `'YYYY-MM-DD'` |
+| `computeCacheHitRate(bucket)` | 含 `input/cacheRead/cacheWrite` 的对象 | `0..1` 缓存命中率 |
 | `readUsage(usage)` | 一条 usage 记录 | `{ total, input, output, cacheRead, cacheWrite, reasoning }` |
-| `aggregateSessions(sessions, { now })` | `scanSessions().sessions` | 完整报告对象 |
+| `summarizeSession(session)` | 单个会话日志 | 紧凑按天会话摘要（供增量缓存复用，不保留原始事件文本） |
+| `aggregateSessions(sessions, { now })` | 会话数组或摘要数组 | 完整报告对象（含 `windows.today/d7/d30`） |
 
 报告结构：
 
@@ -111,7 +114,7 @@ scanSessions()                         aggregateSessions()
 
 ## 测试覆盖
 
-`test/stats.test.mjs`（6 个）：日界线、token 公式、按天与模型归属、工具/推理强度/最长单轮、连续天数（含安静午夜与断签）、空历史。
+`test/stats.test.mjs`（7 个）：日界线、token 公式、按天与模型归属、工具/推理强度/最长单轮、连续天数（含安静午夜与断签）、空历史、不重叠缓存命中率与多时间窗口及摘要等价性。
 
 ---
 
