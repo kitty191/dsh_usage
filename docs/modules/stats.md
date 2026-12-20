@@ -12,12 +12,14 @@
 
 | 导出 | 输入 | 输出 |
 |---|---|---|
-| `dayKey(ms)` | 时间戳 | `'YYYY-MM-DD'`（北京时间） |
+| `dayKey(ms, tzOffsetMinutes)` | 时间戳、可选时区偏移 | `'YYYY-MM-DD'`（默认本机时区） |
+| `hourOf(ms, tzOffsetMinutes)` | 时间戳、可选时区偏移 | `0..23`（默认本机时区） |
 | `shiftDayKey(key, offsetDays)` | 日期键、偏移天数 | `'YYYY-MM-DD'` |
 | `computeCacheHitRate(bucket)` | 含 `input/cacheRead/cacheWrite` 的对象 | `0..1` 缓存命中率 |
+| `estimateCost(bucket, pricing)` | 含用量字段的对象、单价 | `{ currency, estimated, cacheSaved, rates }` |
 | `readUsage(usage)` | 一条 usage 记录 | `{ total, input, output, cacheRead, cacheWrite, reasoning }` |
-| `summarizeSession(session)` | 单个会话日志 | 紧凑按天会话摘要（供增量缓存复用，不保留原始事件文本） |
-| `aggregateSessions(sessions, { now })` | 会话数组或摘要数组 | 完整报告对象（含 `windows.today/d7/d30`） |
+| `summarizeSession(session, opts)` | 单个会话日志 | 紧凑按天会话摘要（含工作区、主/子 Agent、预设与 24 小时分布） |
+| `aggregateSessions(sessions, opts)` | 会话数组或摘要数组 | 完整报告对象（含 `windows.today/d7/d30`、`workspaces`、`delegation`、`hours`、`cost`） |
 
 报告结构：
 
@@ -114,7 +116,7 @@ scanSessions()                         aggregateSessions()
 
 ## 测试覆盖
 
-`test/stats.test.mjs`（7 个）：日界线、token 公式、按天与模型归属、工具/推理强度/最长单轮、连续天数（含安静午夜与断签）、空历史、不重叠缓存命中率与多时间窗口及摘要等价性。
+`test/stats.test.mjs`（8 个）：多时区日/小时界线、token 公式、按天与模型归属、工具/推理强度/最长单轮、连续天数（含安静午夜与断签）、空历史、不重叠缓存命中率与多时间窗口及摘要等价性、工作区/子 Agent/预设/24 小时分布/参考费用估算。
 
 ---
 

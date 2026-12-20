@@ -77,7 +77,7 @@ test('ping handler answers 200 with plugin identity', () => {
 
   const body = JSON.parse(res.body)
   assert.equal(body.ok, true)
-  assert.equal(body.name, 'dsh-usage')
+  assert.equal(body.name, '@kitty191/dsh-usage')
   assert.equal(body.version, pkg.version)
   assert.ok(!Number.isNaN(Date.parse(body.time)), 'time must be a valid ISO timestamp')
 })

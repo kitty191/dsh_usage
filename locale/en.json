@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Usage",
-    "description": "Token activity heatmap, token breakdown, cache hit rate and usage insights from local session logs."
+    "description": "Token activity heatmap with day drill-down, breakdown, cost/cache-savings estimates, 24h chart, workspace & subagent insights, and CSV/JSON export."
   }
 }

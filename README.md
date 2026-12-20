@@ -6,15 +6,14 @@
 
 ## 功能
 
-- **多时间窗口切换**：今日 / 近 7 天 / 近 30 天 / 全部历史一键切换指标卡、Token 构成与洞察
-- **5 张指标卡**：区间/累计 Token、单日峰值、最长单轮（含发生日期）、最长连续、当前连续
-- **Token 构成与缓存命中率**：展示缓存读取、缓存写入、未缓存输入、推理思考、常规输出占比条与总缓存命中率
-- **12 个月热力图**：每天 / 每周 / 累计总量三种视图，带星期刻度与视口防越界详情提示框（Token、缓存命中率、会话与轮次）
-- **明暗主题与双语自适应**：独立明暗蓝色色阶、清晰的交互胶囊选中态，跟随宿主中英文切换（侧栏显示「用量」/ `Usage`）
-- **多维洞察列表**：推理强度分布、多模型占比条、会话/轮次/步数、常用工具 Top N 排行（支持展开全部）
-- **按文件增量扫描 + 手动刷新**：按 `(path, size, mtimeMs)` 缓存单会话摘要，只重读发生变更的活跃会话，几毫秒内完成刷新
-
-累计数字精确到个位（如 `294,483,483`），不使用"亿/万"缩写。
+- **多时间窗口切换**：今日 / 近 7 天 / 近 30 天 / 全部历史一键切换指标卡、构成、活跃时段与洞察
+- **5 张指标卡**：区间/累计 Token 与单日峰值采用 `M` / `B`（及 `K`）紧凑展示（悬停查看精确个位），另含最长单轮（附发生日期）、最长连续、当前连续
+- **Token 构成、缓存命中率与参考费用**：展示缓存读取、缓存写入、未缓存输入、推理思考、常规输出占比条、总缓存命中率，以及按公开单价估算的参考花费与缓存节省金额
+- **12 个月交互热力图**：每天 / 每周 / 累计总量三种视图，带星期刻度与视口防越界悬停提示框；**点击任意一天**可在下方展开当日详情卡片（构成、模型、项目、轮次与参考费用）
+- **24 小时活跃时段分布**：按系统本机时区统计 00:00–23:00 的 Token 活跃柱图与峰值时段
+- **多维洞察列表**：工作区/项目消耗、主对话 vs 子 Agent 消耗占比、常用 Agent 预设、推理强度分布、多模型占比条、会话/轮次/步数、常用工具排行
+- **原生体验与导出**：通过 `settings.section.icon` 注册专属导航图标，中英双语自适应（侧栏「用量」/ `Usage`），支持页脚扫描异常提醒与一键导出 CSV / JSON
+- **增量扫描与写入容错**：按 `(path, size, mtimeMs)` 缓存单会话摘要，活跃会话写入中遇到未完成尾帧自动保留已完整解码的前缀帧
 
 ## 安装
 
@@ -35,10 +34,10 @@ cd "$DSH_PROFILE_DIR"
 pnpm add github:kitty191/dsh_usage
 ```
 
-然后把 `"dsh-usage"` 追加到同目录 `package.json` 的 `dsh.profile.bundles` 数组，重启 Harness。
+然后把 `"@kitty191/dsh-usage"` 追加到同目录 `package.json` 的 `dsh.profile.bundles` 数组，重启 Harness。
 
-> `DSH_PROFILE_DIR` 是当前 profile 的绝对路径。DSH Desktop 通常是
-> `~/Library/Application Support/dsh-desktop/harness/profiles/<name>`。
+> 包名使用 `@kitty191/dsh-usage`，避免与 npm 上同名的 `dsh-usage` 冲突。`DSH_PROFILE_DIR` 是当前 profile 的绝对路径，DSH Desktop 通常是
+> `~/Library/Application Support/dsh-desktop/harness/profiles/desktop`。
 
 ### 本地开发安装
 
@@ -82,7 +81,7 @@ pnpm add file:/absolute/path/to/dsh_usage
 要求 Node.js 22+，无运行时依赖、无构建步骤。
 
 ```bash
-node --test          # 52 个测试
+node --test          # 55 个测试
 node --test --test-name-pattern=heatLevel
 ```
 
@@ -100,14 +99,14 @@ docs/
   heatmap-color.md  颜色规格
   ARCHITECTURE.md   架构与数据流
   DEV_NOTES.md      踩坑与经验
-test/          52 个测试，5 个测试文件
+test/          55 个测试，5 个测试文件
 ```
 
 ### 修改客户端后的生效方式
 
 客户端 bundle 是纯脚本，不需要构建：
 
-1. 把 `lib/client.js` 复制到 profile 的 `node_modules/dsh-usage/lib/client.js`
+1. 把 `lib/client.js` 复制到 profile 的 `node_modules/@kitty191/dsh-usage/lib/client.js`
 2. 刷新窗口（`Cmd/Ctrl + R`）
 
 宿主代码（`lib/index.js` 等）改动需要重启 Harness。

@@ -10,6 +10,6 @@
 # Later profile-level layers can override this row by targeting the same id.
 
 - insert:
-    - id: dsh-usage
-      name: dsh-usage
+    - id: kitty191-dsh-usage
+      name: '@kitty191/dsh-usage'
       config: {}

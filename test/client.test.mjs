@@ -145,7 +145,7 @@ async function renderReady(body = baseBody) {
 
 test('bundle registers a factory under the package id', () => {
   const definition = loadBundle()
-  assert.equal(definition.id, 'dsh-usage')
+  assert.equal(definition.id, '@kitty191/dsh-usage')
   assert.equal(typeof definition.factory, 'function')
 })
 
@@ -160,17 +160,17 @@ test('factory exports the client plugin shape', () => {
   assert.equal(exportsObj.STATS_URL, '/dsh-usage/stats.json')
 })
 
-test('apply registers a usage section and returns a cleanup', () => {
+test('apply registers usage section and native icon and returns cleanups', () => {
   const exportsObj = evaluateFactory(loadBundle())
   const registered = []
-  let cleanup = null
+  const cleanups = []
   const ctx = {
     effect(fn) {
-      cleanup = fn()
+      cleanups.push(fn())
     },
     slots: {
       inject(name, register) {
-        assert.equal(name, 'settings.section')
+        assert.ok(name === 'settings.section' || name === 'settings.section.icon')
         return register()
       },
       register(definition, component) {
@@ -182,14 +182,21 @@ test('apply registers a usage section and returns a cleanup', () => {
 
   exportsObj.apply(ctx)
 
-  assert.equal(registered.length, 1)
-  const { definition, component } = registered[0]
-  assert.equal(definition.name, 'settings.section')
-  assert.equal(definition.id, 'usage')
-  assert.equal(definition.order, 50)
-  assert.equal(definition.label(), '用量')
-  assert.equal(component, exportsObj.UsageSection)
-  assert.equal(typeof cleanup, 'function')
+  assert.equal(registered.length, 2)
+  const sectionEntry = registered.find((r) => r.definition.name === 'settings.section')
+  const iconEntry = registered.find((r) => r.definition.name === 'settings.section.icon')
+  assert.equal(sectionEntry.definition.id, 'usage')
+  assert.equal(sectionEntry.definition.order, 50)
+  assert.equal(sectionEntry.definition.label(), '用量')
+  assert.equal(sectionEntry.component, exportsObj.UsageSection)
+
+  assert.equal(iconEntry.definition.id, 'usage')
+  assert.equal(iconEntry.component, exportsObj.UsageIcon)
+  const iconSvg = exportsObj.UsageIcon({ size: 16, active: true })
+  assert.equal(iconSvg.type, 'svg')
+  assert.equal(iconSvg.children[0].length, 9)
+  assert.equal(cleanups.length, 2)
+  for (const cleanup of cleanups) assert.equal(typeof cleanup, 'function')
 
   // English host locale switches sidebar label to 'Usage'.
   const enExports = evaluateFactory(loadBundle(undefined, { lang: 'en-US' }))
@@ -208,7 +215,7 @@ test('apply registers a usage section and returns a cleanup', () => {
       },
     },
   })
-  assert.equal(enRegistered[0].label(), 'Usage')
+  assert.equal(enRegistered.find((d) => d.name === 'settings.section').label(), 'Usage')
 })
 
 test('the section renders a loading status first', () => {
@@ -218,21 +225,26 @@ test('the section renders a loading status first', () => {
   assert.equal(element.props.role, 'status')
 })
 
-test('the section renders five cards with formatted values', async () => {
+test('the section renders five cards with compact M/B values and exact titles', async () => {
   const { ready } = await renderReady()
   const text = textOf(ready)
 
   for (const label of ['累计 Token', '单日峰值', '最长单轮', '最长连续', '当前连续']) {
     assert.match(text, new RegExp(label))
   }
-  assert.match(text, /1,234,567/)
-  assert.match(text, /48,073,103/)
+  assert.match(text, /1\.23M/)
+  assert.match(text, /48\.07M/)
   assert.match(text, /2026-10-18/)
   assert.match(text, /23分4秒/)
   assert.match(text, /8 天/)
   assert.match(text, /2026-10-15 → 2026-10-22/)
   assert.match(text, /2 天/)
   assert.match(text, /不含已删除会话/)
+
+  // Exact integer count stays accessible via title attribute on top cards.
+  const cards = ready.children[2].children[0]
+  assert.equal(cards[0].children[1].props.title, '1,234,567 tokens')
+  assert.equal(cards[1].children[1].props.title, '48,073,103 tokens')
 })
 
 test('the insights list summarises effort, model, counts and tools', async () => {
@@ -279,7 +291,7 @@ test('the refresh button bypasses the cache', async () => {
 
   const refreshed = harness.render(exportsObj.UsageSection)
   assert.equal(urls[1], '/dsh-usage/stats.json?refresh=1')
-  assert.match(textOf(refreshed), /7,654,321/)
+  assert.match(textOf(refreshed), /7\.65M/)
 })
 
 test('cards are laid out as two rows, 3 + 2', async () => {
@@ -440,6 +452,18 @@ test('formatting helpers follow the product rules', () => {
 
   assert.equal(exportsObj.formatTokens(250620928), '250,620,928')
   assert.equal(exportsObj.formatTokens(undefined), '—')
+  assert.equal(exportsObj.formatCompactTokens(0), '0')
+  assert.equal(exportsObj.formatCompactTokens(600), '600')
+  assert.equal(exportsObj.formatCompactTokens(450000), '450K')
+  assert.equal(exportsObj.formatCompactTokens(1234567), '1.23M')
+  assert.equal(exportsObj.formatCompactTokens(827444957), '827.44M')
+  assert.equal(exportsObj.formatCompactTokens(1250000000), '1.25B')
+  assert.equal(exportsObj.formatCompactTokens(2000000000), '2B')
+  assert.equal(exportsObj.formatCompactTokens(undefined), '—')
+  assert.equal(exportsObj.formatCny(0), '¥0.00')
+  assert.equal(exportsObj.formatCny(0.002), '<¥0.01')
+  assert.equal(exportsObj.formatCny(12.345), '¥12.35')
+  assert.equal(exportsObj.formatCny(1404.24), '¥1,404.2')
   assert.equal(exportsObj.formatDuration(1384000), '23分4秒')
   assert.equal(exportsObj.formatDuration(60000), '1分')
   assert.equal(exportsObj.formatDuration(3600000), '1小时')
@@ -614,5 +638,99 @@ test('renders English copy when host document lang is en', async () => {
   assert.match(text, /Token Activity/)
   assert.match(text, /Insights/)
   assert.match(text, /Mon/)
+  assert.match(text, /Export CSV/)
+  assert.match(text, /Export JSON/)
   assert.match(text, /Refresh/)
+})
+
+test('day drill-down, 24h chart, workspaces, delegation, cost, warnings and CSV export work', async () => {
+  const hours = new Array(24).fill(0)
+  hours[21] = 125_400_000
+  const body = {
+    ...baseBody,
+    timezone: { name: 'Asia/Shanghai', offsetMinutes: 480 },
+    totals: {
+      tokens: 150_000_000,
+      input: 10_000_000,
+      cacheRead: 130_000_000,
+      cacheWrite: 0,
+      output: 10_000_000,
+      reasoning: 4_000_000,
+      sessions: 4,
+      turns: 30,
+      steps: 90,
+    },
+    cost: { currency: 'CNY', estimated: 76, cacheSaved: 234, rates: { cacheHit: 0.2, input: 2, output: 3 } },
+    hours,
+    workspaces: [
+      { id: '/Users/dev/dsh', name: 'dsh', cwd: '/Users/dev/dsh', tokens: 120_000_000, sessions: 3, turns: 22 },
+      { id: '/Users/dev/web', name: 'web', cwd: '/Users/dev/web', tokens: 30_000_000, sessions: 1, turns: 8 },
+    ],
+    delegation: {
+      main: { tokens: 120_000_000, sessions: 3, turns: 24 },
+      subagent: { tokens: 30_000_000, sessions: 1, turns: 6 },
+    },
+    presets: [{ preset: 'coding-pro', tokens: 120_000_000, sessions: 3 }],
+    days: {
+      '2026-10-18': {
+        tokens: 48_073_103,
+        input: 1_000_000,
+        cacheRead: 45_000_000,
+        cacheWrite: 0,
+        output: 2_073_103,
+        reasoning: 1_000_000,
+        turns: 12,
+        steps: 34,
+        activeSessions: 2,
+        models: { 'deepseek-flash': 48_073_103 },
+        workspaces: { dsh: 48_073_103 },
+        cost: { currency: 'CNY', estimated: 17.22, cacheSaved: 81 },
+      },
+    },
+    meta: {
+      errors: [{ path: '/tmp/broken.zstd', message: 'not a zstd frame' }],
+      badLines: 3,
+      truncatedTails: 1,
+    },
+  }
+
+  const { harness, exportsObj, ready } = await renderReady(body)
+  const text = textOf(ready)
+
+  // Cost + savings badges, 24h chart, workspaces, delegation, preset, scan warnings.
+  assert.match(text, /参考 ≈ ¥76\.00/)
+  assert.match(text, /缓存省 ≈ ¥234\.0/)
+  assert.match(text, /活跃时段（24 小时）/)
+  assert.match(text, /峰值 21:00–22:00 · 125\.4M/)
+  assert.match(text, /工作区 \/ 项目/)
+  assert.match(text, /dsh · 120M/)
+  assert.match(text, /主对话 \/ 子 Agent/)
+  assert.match(text, /主对话 80% · 子 Agent 20%/)
+  assert.match(text, /常用 Agent 预设/)
+  assert.match(text, /coding-pro/)
+  assert.match(text, /1 个会话日志读取失败/)
+  assert.match(text, /跳过 3 行损坏记录/)
+
+  // Click the 2026-10-18 heatmap cell to open the day drill-down card.
+  const targetCell = collect(ready, (node) => node.props && String(node.props['aria-label']).startsWith('2026-10-18'))[0]
+  assert.ok(targetCell && typeof targetCell.props.onClick === 'function')
+  targetCell.props.onClick()
+  const opened = harness.render(exportsObj.UsageSection)
+  const detailCard = collect(opened, (node) => node.props && node.props['data-usage-day-detail'] === '2026-10-18')[0]
+  assert.ok(detailCard)
+  const detailText = textOf(detailCard)
+  assert.match(detailText, /48,073,103 tokens/)
+  assert.match(detailText, /deepseek-flash · 48\.07M/)
+  assert.match(detailText, /dsh · 48\.07M/)
+
+  // Close day drill-down card.
+  const closeBtn = collect(detailCard, (node) => node.type === 'button' && textOf(node) === '收起')[0]
+  closeBtn.props.onClick()
+  const closed = harness.render(exportsObj.UsageSection)
+  assert.equal(collect(closed, (node) => node.props && node.props['data-usage-day-detail']).length, 0)
+
+  // Verify CSV export content.
+  const csv = exportsObj.buildCsvExport(body)
+  assert.match(csv, /^date,tokens,input,cacheRead,cacheWrite,output,reasoning,cacheHitRate/)
+  assert.match(csv, /2026-10-18,48073103,1000000,45000000,0,2073103,1000000/)
 })

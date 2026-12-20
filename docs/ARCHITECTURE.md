@@ -90,4 +90,4 @@ v1 选择扫描 `$DSH_HOME/sessions` 下的日志：实现简单、现场可验�
 - **换数据源**：只改 `lib/scan.mjs` 的 `scanSessions`。
 - **加视图**：`buildHeatmap` + `heatLevel` 是纯函数，可直接加测试。
 - **加洞察**：`lib/stats.mjs` 的 `insights` 是开放式字段，客户端按需读取。
-- **发布**：npm 上 `dsh-usage` 已被占用，当前通过 GitHub 安装；若要发布，改名或使用 scope。
+- **发布**：包名已使用作用域 `@kitty191/dsh-usage`，避免与 npm 上已占用的无作用域 `dsh-usage` 冲突，可直接通过 GitHub 或 npm scope 分发。

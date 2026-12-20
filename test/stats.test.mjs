@@ -3,7 +3,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { aggregateSessions, computeCacheHitRate, dayKey, readUsage, summarizeSession } from '../lib/stats.mjs'
+import {
+  aggregateSessions,
+  computeCacheHitRate,
+  dayKey,
+  estimateCost,
+  hourOf,
+  readUsage,
+  summarizeSession,
+} from '../lib/stats.mjs'
 
 const at = (iso) => Date.parse(iso)
 const NOW = at('2026-01-03T04:00:00Z') // 2026-01-03 12:00 Beijing
@@ -28,9 +36,15 @@ function session(events, extra = {}) {
   }
 }
 
-test('dayKey uses the Beijing day boundary', () => {
-  assert.equal(dayKey(at('2026-01-01T15:59:59Z')), '2026-01-01')
-  assert.equal(dayKey(at('2026-01-01T16:00:00Z')), '2026-01-02')
+test('dayKey and hourOf honor explicit timezone offsets and local default', () => {
+  // Explicit Beijing offset (+480 min)
+  assert.equal(dayKey(at('2026-01-01T15:59:59Z'), 480), '2026-01-01')
+  assert.equal(dayKey(at('2026-01-01T16:00:00Z'), 480), '2026-01-02')
+  assert.equal(hourOf(at('2026-01-01T16:30:00Z'), 480), 0)
+  // Explicit New York EST offset (-300 min)
+  assert.equal(dayKey(at('2026-01-02T04:59:59Z'), -300), '2026-01-01')
+  assert.equal(dayKey(at('2026-01-02T05:00:00Z'), -300), '2026-01-02')
+  assert.equal(hourOf(at('2026-01-02T05:30:00Z'), -300), 0)
 })
 
 test('readUsage trusts totalTokens and never double counts reasoning', () => {
@@ -201,4 +215,86 @@ test('computes disjoint cache hit rate and time-window reports', () => {
 
   assert.equal(fromRaw.windows.d7.totals.tokens, 600)
   assert.equal(fromRaw.windows.d30.totals.tokens, 600)
+})
+
+test('aggregates workspaces, delegation, agent presets, 24h hours and cost estimates', () => {
+  const mainSession = {
+    sessionId: 'session-main',
+    truncatedTail: true,
+    events: [
+      {
+        type: 'session',
+        id: 'session-main',
+        createdAt: at('2026-01-03T01:00:00Z'), // 09:00 UTC+8
+        cwd: '/Users/dev/Desktop/dsh',
+        delegationDepth: 0,
+        agentPreset: 'coding-pro',
+      },
+      { type: 'turn/start', time: at('2026-01-03T01:00:00Z'), data: { turn: 1 } },
+      usageEvent(
+        '2026-01-03T01:15:00Z',
+        { inputTokens: 100_000, cacheReadTokens: 900_000, cacheWriteTokens: 0, outputTokens: 100_000, totalTokens: 1_100_000 },
+        'deepseek-flash',
+      ),
+    ],
+    badLines: 0,
+  }
+  const subSession = {
+    sessionId: 'session-sub',
+    events: [
+      {
+        type: 'session',
+        id: 'session-sub',
+        createdAt: at('2026-01-03T06:00:00Z'), // 14:00 UTC+8
+        cwd: '/Users/dev/Desktop/dsh',
+        delegationDepth: 1,
+        agentPreset: 'researcher',
+      },
+      { type: 'turn/start', time: at('2026-01-03T06:00:00Z'), data: { turn: 1 } },
+      usageEvent(
+        '2026-01-03T06:10:00Z',
+        { inputTokens: 50_000, cacheReadTokens: 450_000, cacheWriteTokens: 0, outputTokens: 50_000, totalTokens: 550_000 },
+        'deepseek-flash',
+      ),
+    ],
+    badLines: 0,
+  }
+
+  const report = aggregateSessions([mainSession, subSession], { now: NOW, tzOffsetMinutes: 480 })
+  assert.equal(report.timezone.offsetMinutes, 480)
+  assert.equal(report.meta.truncatedTails, 1)
+
+  // Workspaces
+  assert.equal(report.workspaces.length, 1)
+  assert.equal(report.workspaces[0].name, 'dsh')
+  assert.equal(report.workspaces[0].tokens, 1_650_000)
+  assert.equal(report.workspaces[0].sessions, 2)
+  assert.equal(report.days['2026-01-03'].workspaces.dsh, 1_650_000)
+
+  // Main vs Subagent delegation split
+  assert.equal(report.delegation.main.tokens, 1_100_000)
+  assert.equal(report.delegation.main.sessions, 1)
+  assert.equal(report.delegation.subagent.tokens, 550_000)
+  assert.equal(report.delegation.subagent.sessions, 1)
+
+  // Agent presets
+  assert.deepEqual(
+    report.presets.map((p) => [p.preset, p.tokens]),
+    [
+      ['coding-pro', 1_100_000],
+      ['researcher', 550_000],
+    ],
+  )
+
+  // 24-hour distribution (hours 9 and 14 in UTC+8)
+  assert.equal(report.hours.length, 24)
+  assert.equal(report.hours[9], 1_100_000)
+  assert.equal(report.hours[14], 550_000)
+
+  // Reference CNY cost & cache savings:
+  // cacheRead=1.35M @ 0.2 = 0.27; input=0.15M @ 2.0 = 0.30; output=0.15M @ 3.0 = 0.45 => 1.02
+  // cacheSaved = 1.35M * (2.0 - 0.2) = 2.43
+  assert.equal(report.cost.estimated, 1.02)
+  assert.equal(report.cost.cacheSaved, 2.43)
+  assert.equal(estimateCost({ input: 0, cacheRead: 1_000_000, cacheWrite: 0, output: 0 }).cacheSaved, 1.8)
 })

@@ -11,6 +11,7 @@ import zlib from 'node:zlib'
 import {
   createIncrementalScanner,
   decodeFrames,
+  decodeFramesWithStatus,
   defaultSessionRoots,
   listSessionLogs,
   parseJsonl,
@@ -45,6 +46,19 @@ test('decodeFrames handles an empty buffer', () => {
   assert.equal(decodeFrames(Buffer.alloc(0)).length, 0)
 })
 
+test('decodeFramesWithStatus preserves valid prefix when the trailing frame is mid-flush', () => {
+  const valid = compress('{"type":"session","id":"s1"}\n')
+  const tail = compress('{"type":"turn/start","turn":1}\n')
+  // Cut the second frame in half to simulate an active session mid-flush.
+  const partial = Buffer.concat([valid, tail.subarray(0, Math.floor(tail.length / 2))])
+  const result = decodeFramesWithStatus(partial)
+  assert.equal(result.truncatedTail, true)
+  assert.equal(result.buffer.toString('utf8'), '{"type":"session","id":"s1"}\n')
+
+  // A corrupt first frame at byte 0 still throws so broken files are reported.
+  assert.throws(() => decodeFramesWithStatus(Buffer.from('not zstd')), /not a zstd frame/)
+})
+
 test('parseJsonl keeps valid lines and counts broken ones', () => {
   const { events, badLines } = parseJsonl('{"x":1}\nnot json\n\n{"y":2}\n')
   assert.equal(events.length, 2)
@@ -74,10 +88,12 @@ test('readSessionLog reads a multi-frame log end to end', (t) => {
 
   const log = readSessionLog(file)
   assert.equal(log.sessionId, 'session-a')
+  assert.equal(log.projectDir, '--project--')
   assert.equal(log.version, 4)
   assert.equal(log.events.length, 2)
   assert.equal(log.events[1].type, 'turn/end')
   assert.equal(log.badLines, 0)
+  assert.equal(log.truncatedTail, false)
 })
 
 test('scanSessions keeps good sessions when one file is corrupt', (t) => {

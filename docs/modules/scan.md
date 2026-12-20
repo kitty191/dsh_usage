@@ -26,7 +26,8 @@
 |---|---|---|---|
 | `defaultSessionRoots(env, home)` | 环境变量、用户目录 | `string[]` | 决定扫哪些目录 |
 | `listSessionLogs(roots)` | 目录列表 | `{ sessionId, path, version }[]` | 找文件、按会话去重 |
-| `decodeFrames(buffer)` | 压缩数据 | `Buffer` | 多帧解压 |
+| `decodeFrames(buffer)` | 压缩数据 | `Buffer` | 多帧解压（尾帧截断时保留有效前缀） |
+| `decodeFramesWithStatus(buffer)` | 压缩数据 | `{ buffer, truncatedTail }` | 多帧解压并标记是否截断尾帧 |
 | `parseJsonl(text)` | 文本 | `{ events, badLines }` | 一行一个 JSON |
 | `readSessionLog(path)` | 单个文件路径 | `{ path, sessionId, version, events, badLines }` | 读一个会话 |
 | `scanSessions({ roots })` | 目录列表 | `{ sessions, errors }` | 无状态全量读取，单文件失败不影响整体 |
@@ -95,7 +96,7 @@ magic(4) | frame_header(1) | [window] [dict] [content_size]
 
 ## 测试覆盖
 
-`test/scan.test.mjs`（9 个）：多帧解压、空 buffer、坏行计数、版本去重、端到端读取、坏文件隔离、目录解析规则、增量扫描命中与淘汰、真实日志冒烟（没有数据时自动跳过）。
+`test/scan.test.mjs`（10 个）：多帧解压、空 buffer、活跃会话截断尾帧容错、坏行计数、版本去重、端到端读取、坏文件隔离、目录解析规则、增量扫描命中与淘汰、真实日志冒烟（没有数据时自动跳过）。
 
 ---
 
