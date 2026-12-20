@@ -164,7 +164,7 @@ test('apply registers usage section and native icon and returns cleanups', () =>
   const exportsObj = evaluateFactory(loadBundle())
   const registered = []
   const cleanups = []
-  const ctx = {
+  const rawCtx = {
     effect(fn) {
       cleanups.push(fn())
     },
@@ -179,8 +179,15 @@ test('apply registers usage section and native icon and returns cleanups', () =>
       },
     },
   }
+  // Mimic Cordis's strict context proxy: reading any undeclared service throws.
+  const strictCtx = new Proxy(rawCtx, {
+    get(target, prop) {
+      if (prop in target) return target[prop]
+      throw new Error('cannot get property "' + String(prop) + '" without inject')
+    },
+  })
 
-  exportsObj.apply(ctx)
+  exportsObj.apply(strictCtx)
 
   assert.equal(registered.length, 2)
   const sectionEntry = registered.find((r) => r.definition.name === 'settings.section')

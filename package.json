@@ -1,6 +1,6 @@
 {
   "name": "@kitty191/dsh-usage",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "DSH Usage: token activity heatmap and usage insights, installed as a Settings section.",
   "type": "module",
